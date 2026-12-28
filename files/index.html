@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Minecraft 2 - Mobile & Crossplay</title>
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; }
+  body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #1e140d; font-family: 'Courier New', monospace; }
+  canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  .tela-overlay { position: absolute; inset: 0; background: rgba(30, 20, 14, 0.92); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 20; color: white; text-align: center; padding: 16px; }
+  h1 { color: #78dc50; font-size: 2.3rem; margin: 0 0 6px; text-shadow: 3px 3px #000; }
+  .btn { background: #56982f; color: white; border: 2px solid #000; padding: 12px 24px; font-size: 1rem; font-weight: bold; font-family: inherit; border-radius: 6px; margin: 6px; min-width: 240px; }
+  .btn-azul { background: #3b73a8; }
+  .btn-vermelho { background: #a83232; }
+  #hud { position: absolute; top: 8px; left: 10px; right: 10px; display: flex; justify-content: space-between; color: white; font-size: 11px; font-weight: bold; text-shadow: 1px 1px #000; pointer-events: none; z-index: 5; }
+  #joy-base { position: absolute; bottom: 72px; left: 20px; width: 104px; height: 104px; background: rgba(255,255,255,0.14); border: 2px solid rgba(255,255,255,0.35); border-radius: 50%; z-index: 10; }
+  #joy-stick { position: absolute; top: 30px; left: 30px; width: 40px; height: 40px; background: rgba(255,255,255,0.65); border-radius: 50%; pointer-events: none; }
+  #acoes { position: absolute; bottom: 72px; right: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 10; }
+  .row { display: flex; gap: 8px; justify-content: flex-end; }
+  .bt { width: 58px; height: 54px; border-radius: 10px; border: 2px solid rgba(255,255,255,0.45); background: rgba(25,25,25,0.6); color: white; font-weight: bold; font-size: 10px; display: flex; align-items: center; justify-content: center; }
+  #hotbar { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 3px; background: rgba(0,0,0,0.6); padding: 4px; border-radius: 6px; z-index: 10; }
+  .slot { width: 32px; height: 32px; border: 2px solid #555; border-radius: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 8px; color: white; font-weight: bold; text-shadow: 1px 1px #000; }
+  .slot.ativo { border-color: #fff; transform: scale(1.1); }
+  #craft-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; max-width: 340px; margin: 10px 0; }
+</style>
+</head>
+<body>
+<div id="menu" class="tela-overlay">
+  <h1>MINECRAFT 2</h1>
+  <p style="color:#ccc; margin-bottom:18px;">Mobile & Crossplay com PC</p>
+  <button class="btn" id="btn-solo">Um Jogador</button>
+  <button class="btn btn-azul" id="btn-multi">Entrar no PC (Multiplayer)</button>
+</div>
+<div id="tela-craft" class="tela-overlay" style="display:none;">
+  <h2 style="color:#ffd700; margin:0 0 8px;">CRAFTING & MODO</h2>
+  <div id="craft-grid"></div>
+  <button class="btn btn-azul" id="btn-modo">Modo: SOBREVIVÊNCIA</button>
+  <button class="btn btn-vermelho" id="btn-fechar-craft">Fechar</button>
+</div>
+<div id="hud"><span id="hud-esq">FPS: 60 | DIA | Vida: 20</span><span id="hud-dir">Picareta</span></div>
+<canvas id="tela"></canvas>
+<div id="joy-base"><div id="joy-stick"></div></div>
+<div id="acoes">
+  <div class="row"><div class="bt" id="bt-f5">F5</div><div class="bt" id="bt-craft" style="background:rgba(160,110,40,0.7);">CRAFT</div></div>
+  <div class="row"><div class="bt" id="bt-quebrar">QUEBRAR</div><div class="bt" id="bt-colocar">COLOCAR</div></div>
+  <div class="row"><div class="bt" id="bt-pular" style="width:124px;">PULAR</div></div>
+</div>
+<div id="hotbar"></div>
+<script>
+const canvas = document.getElementById('tela');
+const ctx = canvas.getContext('2d', { alpha: false });
+const LARG = 220, ALT = 135;
+canvas.width = LARG; canvas.height = ALT;
+const imgData = ctx.createImageData(LARG, ALT);
+const buf32 = new Uint32Array(imgData.data.buffer);
+
+const TAM = 128, ALT_M = 80;
+const mundo = new Uint8Array(TAM * ALT_M * TAM);
+const idx = (x, y, z) => (x * ALT_M + y) * TAM + z;
+
+const NOMES = ["Ar", "Grama", "Terra", "Pedra", "Madeira", "Folhas", "Agua", "Areia", "Tabuas", "Tocha", "TNT", "Picareta", "Espada", "Maca"];
+const CORES = ["", "#529e2d", "#866043", "#7d7d80", "#684828", "#388a28", "#2373e6", "#e4d49c", "#bc9456", "#ffdc1e", "#d71e2d", "#4ee2ec", "#3ce0d0", "#e62e2d"];
+const HOTBAR = Array.of(11, 12, 1, 2, 3, 4, 8, 9, 10);
+const qtdItens = Array.of(0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 0, 1, 1, 3);
+let slotAtual = 0, modoCriativo = false, terceiraPessoa = false;
+
+const texturas = Array.from({ length: 14 }, () => new Uint32Array(256));
+function corABGR(r, g, b) {
+  r = Math.max(0, Math.min(255, r|0)); g = Math.max(0, Math.min(255, g|0)); b = Math.max(0, Math.min(255, b|0));
+  return (255 << 24) | (b << 16) | (g << 8) | r;
+}
+
+for (let i = 0; i < 256; i++) {
+  const x = i & 15, y = i >> 4;
+  const r = (((Math.sin(i * 12.9898) * 43758.5453) % 1) * 24) - 12;
+  const bd = (x === 0 || x === 15 || y === 0 || y === 15) ? -12 : 0;
+  texturas[1][i] = corABGR(82 + r + bd, 158 + r + bd, 45 + r + bd);
+  texturas[2][i] = corABGR(134 + r + bd, 96 + r + bd, 67 + r + bd);
+  texturas[3][i] = corABGR(125 + r + bd, 125 + r + bd, 128 + r + bd);
+  texturas[4][i] = corABGR(104 + (x % 3) * 8 + bd, 72 + r, 40);
+  texturas[5][i] = ((x + y) % 3 === 0) ? corABGR(28, 84, 18) : corABGR(56 + r, 138 + r, 40 + r);
+  texturas[6][i] = corABGR(35, 115 + r, 230 + r);
+  texturas[7][i] = corABGR(228 + r / 2 + bd, 212 + r / 2 + bd, 156 + r / 2 + bd);
+  texturas[8][i] = (y % 4 === 0) ? corABGR(125, 88, 45) : corABGR(188 + r / 2, 148 + r / 2, 86 + r / 2);
+  texturas[9][i] = (x >= 7 && x <= 8 && y >= 3 && y <= 5) ? corABGR(255, 220, 30) : (x >= 7 && x <= 8 && y > 5 ? corABGR(139, 90, 43) : 0);
+  texturas[10][i] = (y >= 6 && y <= 9) ? (x % 2 === 0 ? corABGR(255,255,255) : corABGR(20,20,20)) : corABGR(215, 30, 45);
+  texturas[11][i] = corABGR(78, 226, 236);
+  texturas[12][i] = corABGR(60, 224, 208);
+  texturas[13][i] = corABGR(230, 46, 45);
+}
+
+const hotbarEl = document.getElementById('hotbar');
+function atualizarHotbar() {
+  hotbarEl.innerHTML = '';
+  HOTBAR.forEach((id, i) => {
+    const div = document.createElement('div');
+    div.className = 'slot' + (i === slotAtual ? ' ativo' : '');
+    div.style.background = CORES[id];
+    const q = modoCriativo ? '∞' : qtdItens[id];
+    div.innerHTML = `<span>${NOMES[id].slice(0,4)}</span><span>${q}</span>`;
+    div.addEventListener('touchstart', e => { e.preventDefault(); slotAtual = i; atualizarHotbar(); });
+    hotbarEl.appendChild(div);
+  });
+  document.getElementById('hud-dir').textContent = NOMES[HOTBAR[slotAtual]];
+}
+const RECEITAS = [
+  { nome: "4x Tábuas (1 Mad.)", m1: 4, q1: 1, res: 8, qr: 4 },
+  { nome: "4x Tochas (1 Táb+1 Ped)", m1: 8, q1: 1, res: 9, qr: 4 },
+  { nome: "1x TNT (2 Areia+2 Ped)", m1: 7, q1: 2, res: 10, qr: 1 },
+  { nome: "1x Espada (3 Tábuas)", m1: 8, q1: 3, res: 12, qr: 1 }
+];
+const craftGrid = document.getElementById('craft-grid');
+RECEITAS.forEach(r => {
+  const b = document.createElement('button');
+  b.className = 'btn'; b.style.minWidth = '150px'; b.style.fontSize = '11px'; b.textContent = r.nome;
+  b.onclick = () => {
+    if (qtdItens[r.m1] >= r.q1) {
+      qtdItens[r.m1] -= r.q1; qtdItens[r.res] += r.qr;
+      HOTBAR[slotAtual] = r.res; atualizarHotbar();
+    }
+  };
+  craftGrid.appendChild(b);
+});
+
+let seedMundo = Date.now();
+function randSeed(s) { const x = Math.sin(s) * 10000; return x - Math.floor(x); }
+
+function gerarMundo(seed) {
+  seedMundo = seed;
+  const nivelAgua = 46;
+  const offX = randSeed(seed) * 100, offZ = randSeed(seed + 1) * 100;
+  for (let x = 0; x < TAM; x++) {
+    for (let z = 0; z < TAM; z++) {
+      const h = 40 + Math.floor(Math.sin((x + offX) * 0.14) * 4.5 + Math.cos((z + offZ) * 0.14) * 4.5 + Math.sin((x + z) * 0.05) * 6);
+      for (let y = 0; y < ALT_M; y++) {
+        if (y === ALT_M - 1 || y > h + 3) mundo[idx(x, y, z)] = 3;
+        else if (y > h) mundo[idx(x, y, z)] = 2;
+        else if (y === h) mundo[idx(x, y, z)] = (h >= nivelAgua - 1) ? 7 : 1;
+        else if (y >= nivelAgua && y < h) mundo[idx(x, y, z)] = 6;
+        else mundo[idx(x, y, z)] = 0;
+      }
+      if (h < nivelAgua - 2 && x > 4 && x < TAM - 4 && z > 4 && z < TAM - 4 && randSeed(seed + x * 31 + z) < 0.02) {
+        for (let fy = h - 5; fy <= h - 3; fy++)
+          for (let fx = x - 1; fx <= x + 1; fx++)
+            for (let fz = z - 1; fz <= z + 1; fz++)
+              if (mundo[idx(fx, fy, fz)] === 0) mundo[idx(fx, fy, fz)] = 5;
+        for (let ty = 1; ty <= 4; ty++) mundo[idx(x, h - ty, z)] = 4;
+      }
+    }
+  }
+}
+
+const player = { x: 64.5, y: 20, z: 64.5, yaw: 0, pitch: 0, vy: 0, noChao: false, vida: 20, walk: 0 };
+const mobs = [], amigos = new Map(), tochas = [];
+let ws = null, meuId = Math.floor(Math.random() * 900000) + 100000;
+
+function conectarMultiplayer(ip) {
+  ws = new WebSocket(`ws://${ip}:25566`);
+  ws.onmessage = e => {
+    const p = e.data.split(':');
+    if (p[0] === 'SEED') {
+      gerarMundo(Number(p[1]));
+      nascer();
+      document.getElementById('menu').style.display = 'none';
+      jogando = true;
+    } else if (p[0] === 'POS') {
+      amigos.set(Number(p[1]), { x: Number(p[2]), y: Number(p[3]), z: Number(p[4]), yaw: Number(p[5]) });
+    } else if (p[0] === 'BLK') {
+      const bx = Number(p[1]), by = Number(p[2]), bz = Number(p[3]), id = Number(p[4]);
+      if (bx >= 0 && bx < TAM && by >= 0 && by < ALT_M && bz >= 0 && bz < TAM) mundo[idx(bx, by, bz)] = id;
+    }
+  };
+  ws.onerror = () => alert("Erro ao conectar no PC. Verifique o IP e se o host abriu para LAN!");
+}
+function nascer() {
+  for (let y = 2; y < ALT_M; y++) if (mundo[idx(64, y, 64)] !== 0) { player.y = y - 1.6; break; }
+  mobs.length = 0;
+  for (let i = 0; i < 10; i++) {
+    const mx = 10 + Math.floor(Math.random() * (TAM - 20)), mz = 10 + Math.floor(Math.random() * (TAM - 20));
+    for (let my = 2; my < ALT_M; my++) if (mundo[idx(mx, my, mz)] === 1) { mobs.push({ x: mx + 0.5, y: my - 1.2, z: mz + 0.5, tipo: i % 3, vida: 12, yaw: 0 }); break; }
+  }
+}
+
+function colide(nx, ny, nz) {
+  const r = 0.25;
+  for (let bx = Math.floor(nx - r); bx <= Math.floor(nx + r); bx++)
+    for (let by = Math.floor(ny - 0.85); by <= Math.floor(ny + 0.88); by++)
+      for (let bz = Math.floor(nz - r); bz <= Math.floor(nz + r); bz++) {
+        if (bx < 0 || bx >= TAM || bz < 0 || bz >= TAM || by >= ALT_M) return true;
+        if (by >= 0 && mundo[idx(bx, by, bz)] !== 0 && mundo[idx(bx, by, bz)] !== 6 && mundo[idx(bx, by, bz)] !== 9) return true;
+      }
+  return false;
+}
+
+function setBlocoRede(x, y, z, id) {
+  mundo[idx(x, y, z)] = id;
+  if (ws && ws.readyState === 1) ws.send(`BLK:${x}:${y}:${z}:${id}`);
+}
+
+function interagir(colocar) {
+  const item = HOTBAR[slotAtual];
+  if (colocar && item === 13 && qtdItens[13] > 0) {
+    if (!modoCriativo) qtdItens[13]--;
+    player.vida = Math.min(20, player.vida + 6); atualizarHotbar(); return;
+  }
+  const dirX = Math.cos(player.pitch) * Math.sin(player.yaw), dirY = -Math.sin(player.pitch), dirZ = Math.cos(player.pitch) * Math.cos(player.yaw);
+  let rx = player.x, ry = player.y - 0.55, rz = player.z, ax = Math.floor(rx), ay = Math.floor(ry), az = Math.floor(rz);
+
+  if (!colocar) {
+    for (let i = mobs.length - 1; i >= 0; i--) {
+      const m = mobs[i];
+      if (Math.hypot(m.x - player.x, m.z - player.z) < 4.0) {
+        m.vida -= (item === 12 ? 8 : 3);
+        if (m.vida <= 0) { qtdItens[13]++; mobs.splice(i, 1); atualizarHotbar(); }
+        return;
+      }
+    }
+  }
+
+  for (let i = 0; i < 65; i++) {
+    rx += dirX * 0.08; ry += dirY * 0.08; rz += dirZ * 0.08;
+    const bx = Math.floor(rx), by = Math.floor(ry), bz = Math.floor(rz);
+    if (bx < 0 || bx >= TAM || by < 0 || by >= ALT_M || bz < 0 || bz >= TAM) break;
+    const b = mundo[idx(bx, by, bz)];
+    if (b !== 0 && b !== 6) {
+      if (colocar && b === 10) {
+        setBlocoRede(bx, by, bz, 0);
+        setTimeout(() => {
+          for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) for (let dz = -3; dz <= 3; dz++)
+            if (dx*dx + dy*dy + dz*dz <= 9 && bx+dx>=0 && bx+dx<TAM && by+dy>0 && by+dy<ALT_M-1 && bz+dz>=0 && bz+dz<TAM) setBlocoRede(bx+dx, by+dy, bz+dz, 0);
+        }, 1200);
+      } else if (colocar && item < 11 && (modoCriativo || qtdItens[item] > 0) && ay > 1 && ay < ALT_M) {
+        setBlocoRede(ax, ay, az, item);
+        if (!modoCriativo) qtdItens[item]--;
+        if (item === 9) tochas.push([ax, ay, az]);
+        atualizarHotbar();
+      } else if (!colocar && by < ALT_M - 1) {
+        if (!modoCriativo) qtdItens[b]++;
+        setBlocoRede(bx, by, bz, 0);
+        atualizarHotbar();
+      }
+      break;
+    }
+    ax = bx; ay = by; az = bz;
+  }
+}
+
+let joyX = 0, joyY = 0, joyId = null, camId = null, lastX = 0, lastY = 0, pulando = false, jogando = false, tempoDia = 0.25, tickRede = 0;
+const joyBase = document.getElementById('joy-base'), joyStick = document.getElementById('joy-stick');
+joyBase.addEventListener('touchstart', e => { const t = e.changedTouches[0]; joyId = t.identifier; moveJoy(t); });
+joyBase.addEventListener('touchmove', e => { for (let t of e.changedTouches) if (t.identifier === joyId) moveJoy(t); });
+joyBase.addEventListener('touchend', e => { for (let t of e.changedTouches) if (t.identifier === joyId) { joyId = null; joyX = joyY = 0; joyStick.style.transform = 'translate(0,0)'; } });
+function moveJoy(t) {
+  const r = joyBase.getBoundingClientRect(); let dx = t.clientX - (r.left + 52), dy = t.clientY - (r.top + 52);
+  const d = Math.hypot(dx, dy); if (d > 36) { dx = dx / d * 36; dy = dy / d * 36; }
+  joyStick.style.transform = `translate(${dx}px,${dy}px)`; joyX = dx / 36; joyY = dy / 36;
+}
+canvas.addEventListener('touchstart', e => { const t = e.changedTouches[0]; camId = t.identifier; lastX = t.clientX; lastY = t.clientY; });
+canvas.addEventListener('touchmove', e => { for (let t of e.changedTouches) if (t.identifier === camId) { player.yaw += (t.clientX - lastX) * 0.0065; player.pitch = Math.max(-1.5, Math.min(1.5, player.pitch - (t.clientY - lastY) * 0.0065)); lastX = t.clientX; lastY = t.clientY; } });
+document.getElementById('bt-pular').addEventListener('touchstart', e => { e.preventDefault(); pulando = true; });
+document.getElementById('bt-pular').addEventListener('touchend', () => pulando = false);
+document.getElementById('bt-quebrar').addEventListener('touchstart', e => { e.preventDefault(); interagir(false); });
+document.getElementById('bt-colocar').addEventListener('touchstart', e => { e.preventDefault(); interagir(true); });
+document.getElementById('bt-f5').addEventListener('touchstart', e => { e.preventDefault(); terceiraPessoa = !terceiraPessoa; });
+document.getElementById('bt-craft').addEventListener('touchstart', e => { e.preventDefault(); document.getElementById('tela-craft').style.display = 'flex'; });
+document.getElementById('btn-fechar-craft').onclick = () => document.getElementById('tela-craft').style.display = 'none';
+document.getElementById('btn-modo').onclick = e => { modoCriativo = !modoCriativo; e.target.textContent = "Modo: " + (modoCriativo ? "CRIATIVO" : "SOBREVIVÊNCIA"); atualizarHotbar(); };
+function atualizar() {
+  tempoDia = (tempoDia + 0.00012) % 1.0;
+  const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw), vel = 0.09;
+  const vx = (joyX * cos - joyY * sin) * vel, vz = (-joyX * sin - joyY * cos) * vel;
+  if (!colide(player.x + vx, player.y, player.z)) player.x += vx;
+  if (!colide(player.x, player.y, player.z + vz)) player.z += vz;
+  if (vx !== 0 || vz !== 0) player.walk += 0.25;
+  if (pulando && player.noChao) { player.vy = -0.24; player.noChao = false; }
+  player.vy = Math.min(0.38, player.vy + 0.015);
+  if (!colide(player.x, player.y + player.vy, player.z)) { player.y += player.vy; player.noChao = false; } else { if (player.vy > 0) player.noChao = true; player.vy = 0; }
+
+  if (++tickRede >= 3 && ws && ws.readyState === 1) {
+    tickRede = 0; ws.send(`POS:${meuId}:${player.x}:${player.y}:${player.z}:${player.yaw}:${player.walk}`);
+  }
+}
+
+function renderizar() {
+  const f = terceiraPessoa ? 3.2 : 0;
+  const camX = player.x - Math.sin(player.yaw) * f, camY = player.y - 0.55, camZ = player.z - Math.cos(player.yaw) * f;
+  const cosP = Math.cos(player.pitch), sinP = Math.sin(player.pitch), cosY = Math.cos(player.yaw), sinY = Math.sin(player.yaw);
+  const luzDia = Math.max(0.16, Math.min(1.0, (Math.sin(tempoDia * Math.PI * 2) + 0.35) * 0.85));
+  const corCeu = corABGR(125 * luzDia, 198 * luzDia, 240 * Math.max(0.28, luzDia));
+  const segTocha = HOTBAR[slotAtual] === 9;
+
+  for (let py = 0; py < ALT; py++) {
+    const v = (py - ALT * 0.5) / ALT, ry = v * cosP - sinP, rz = v * sinP + cosP, off = py * LARG;
+    for (let px = 0; px < LARG; px++) {
+      const u = (px - LARG * 0.5) / ALT, dx = u * cosY + rz * sinY, dy = ry, dz = -u * sinY + rz * cosY;
+      let mapX = Math.floor(camX), mapY = Math.floor(camY), mapZ = Math.floor(camZ);
+      const dX = dx === 0 ? 1e30 : Math.abs(1 / dx), dY = dy === 0 ? 1e30 : Math.abs(1 / dy), dZ = dz === 0 ? 1e30 : Math.abs(1 / dz);
+      const sX = dx < 0 ? -1 : 1, sY = dy < 0 ? -1 : 1, sZ = dz < 0 ? -1 : 1;
+      let sideX = dx < 0 ? (camX - mapX) * dX : (mapX + 1 - camX) * dX, sideY = dy < 0 ? (camY - mapY) * dY : (mapY + 1 - camY) * dY, sideZ = dz < 0 ? (camZ - mapZ) * dZ : (mapZ + 1 - camZ) * dZ;
+      let face = 0, dist = 0, distP = 42, corPixel = corCeu;
+
+      for (let p = 0; p < 40; p++) {
+        if (sideX < sideY && sideX < sideZ) { dist = sideX; sideX += dX; mapX += sX; face = 0; }
+        else if (sideY < sideZ) { dist = sideY; sideY += dY; mapY += sY; face = 1; }
+        else { dist = sideZ; sideZ += dZ; mapZ += sZ; face = 2; }
+        if (mapX < 0 || mapX >= TAM || mapY < 0 || mapY >= ALT_M || mapZ < 0 || mapZ >= TAM) break;
+        const b = mundo[idx(mapX, mapY, mapZ)];
+        if (b !== 0) {
+          const hx = camX + dx * dist, hy = camY + dy * dist, hz = camZ + dz * dist;
+          const tx = (face === 0 ? Math.floor(hz * 16) : Math.floor(hx * 16)) & 15, ty = (face === 1 ? Math.floor(hz * 16) : Math.floor(hy * 16)) & 15;
+          const base = texturas[b][tx + (ty << 4)];
+          if (b === 9 && base === 0) continue;
+          distP = dist;
+          let luzT = segTocha ? Math.max(0, 1 - dist / 8) : 0;
+          for (let t of tochas) { const d2 = (hx - t[0] - 0.5)**2 + (hy - t[1] - 0.5)**2 + (hz - t[2] - 0.5)**2; if (d2 < 64) luzT = Math.max(luzT, 1 - Math.sqrt(d2) / 8); }
+          const s = Math.max(0.08, (face === 1 ? 1.0 : (face === 0 ? 0.8 : 0.65)) * Math.max(luzDia, luzT) * (1 - dist / 40));
+          corPixel = corABGR((base & 255) * s, ((base >> 8) & 255) * s, ((base >> 16) & 255) * s);
+          break;
+        }
+      }
+      for (let m of mobs) {
+        const dM = Math.hypot(m.x - camX, m.z - camZ);
+        if (dM < distP && Math.abs(camX + dx * dM - m.x) < 0.35 && Math.abs(camY + dy * dM - m.y) < 0.8 && Math.abs(camZ + dz * dM - m.z) < 0.35) {
+          corPixel = m.tipo === 0 ? corABGR(240, 158, 167) : (m.tipo === 1 ? corABGR(78, 140, 59) : corABGR(50, 205, 50));
+          distP = dM;
+        }
+      }
+      for (let a of amigos.values()) {
+        const dA = Math.hypot(a.x - camX, a.z - camZ);
+        if (dA < distP && Math.abs(camX + dx * dA - a.x) < 0.3 && Math.abs(camY + dy * dA - a.y) < 0.85 && Math.abs(camZ + dz * dA - a.z) < 0.3) {
+          corPixel = (camY + dy * dA < a.y - 0.4) ? corABGR(210, 166, 121) : corABGR(0, 170, 170);
+          distP = dA;
+        }
+      }
+      buf32[off + px] = corPixel;
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+  ctx.fillStyle = '#fff'; ctx.fillRect(LARG/2 - 3, ALT/2, 7, 1); ctx.fillRect(LARG/2, ALT/2 - 3, 1, 7);
+}
+
+let frames = 0, lastT = performance.now();
+function loop() {
+  if (jogando) {
+    atualizar(); renderizar(); frames++;
+    if (performance.now() - lastT >= 1000) {
+      document.getElementById('hud-esq').textContent = `FPS: ${frames} | ${Math.sin(tempoDia * Math.PI * 2) < 0 ? 'NOITE' : 'DIA'} | Vida: ${player.vida}`;
+      frames = 0; lastT = performance.now();
+    }
+  }
+  requestAnimationFrame(loop);
+}
+
+document.getElementById('btn-solo').onclick = () => { gerarMundo(Date.now()); nascer(); atualizarHotbar(); document.getElementById('menu').style.display = 'none'; jogando = true; };
+document.getElementById('btn-multi').onclick = () => { const ip = prompt("IP do PC Host:", "192.168.1.15"); if (ip) { atualizarHotbar(); conectarMultiplayer(ip.trim()); } };
+loop();
+</script>
+</body>
+</html>
