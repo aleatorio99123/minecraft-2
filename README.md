@@ -6,3 +6,9 @@ Nesta versão, tem multiplayer LAN, mundo "infinito" (tem BILHÕES de blocos), c
 ## Futuras atualizações
 
 Nas futuras atualizações, vou usar libGDX em vez de swing/awt, e trazer suporte a dispositivos móveis (mobile).
+
+## Links
+### Navegador
+link: https://aleatorio.github.io/minecraft-2/files/index.html
+### Baixar o executável para PC Windows
+link download: https://github.com/aleatorio99123/minecraft-2/releases/download/v1.0-demo/Minecraft.2.zip
