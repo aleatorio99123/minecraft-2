@@ -9,6 +9,6 @@ Nas futuras atualizações, vou usar libGDX em vez de swing/awt, e trazer suport
 
 ## Links
 ### Navegador
-link: https://aleatorio.github.io/minecraft-2/files/index.html
+link: https://aleatorio99123.github.io/minecraft-2/files/index.html
 ### Baixar o executável para PC Windows
 link download: https://github.com/aleatorio99123/minecraft-2/releases/download/v1.0-demo/Minecraft.2.zip
